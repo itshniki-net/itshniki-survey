@@ -12,7 +12,7 @@
 # Клиент присылает оба файла. Скрипт можно удалить сразу после запуска.
 # Срок анализа CDR (дней): SURVEY_DAYS=30 bash itshniki-survey.sh
 # =====================================================================
-SURVEY_VERSION="0.7.1"
+SURVEY_VERSION="0.7.2"
 DAYS=${SURVEY_DAYS:-30}
 CLIENT="${1:-}"
 
@@ -95,8 +95,15 @@ kv asterisk_version "$(ast 'core show version' | awk '/^Asterisk/{print $2; exit
 FV=$(fwconsole -V 2>/dev/null | head -1 | grep -oE '[0-9]+\.[0-9.]+' | head -1)
 [ -z "$FV" ] && FV=$(dbq asterisk "SELECT version FROM modules WHERE modulename='framework'" | head -1)
 kv freepbx_version "$FV"
-kv timezone "$(timedatectl show -p Timezone --value 2>/dev/null)"
-kv ntp_synchronized "$(timedatectl show -p NTPSynchronized --value 2>/dev/null)"
+# timedatectl show есть не везде (CentOS 7 / systemd 219) — запасные способы
+TZV=$(timedatectl show -p Timezone --value 2>/dev/null)
+[ -z "$TZV" ] && TZV=$(timedatectl 2>/dev/null | awk -F': *' '/Time zone|Timezone/{split($2,a," "); print a[1]; exit}')
+[ -z "$TZV" ] && TZV=$(readlink /etc/localtime 2>/dev/null | sed 's|.*/zoneinfo/||')
+kv timezone "$TZV"
+NTPV=$(timedatectl show -p NTPSynchronized --value 2>/dev/null)
+[ -z "$NTPV" ] && NTPV=$(timedatectl 2>/dev/null | awk -F': *' '/NTP synchronized|System clock synchronized/{print $2; exit}')
+[ -z "$NTPV" ] && command -v chronyc >/dev/null 2>&1 && chronyc tracking 2>/dev/null | grep -q 'Leap status *: Normal' && NTPV=yes
+kv ntp_synchronized "$NTPV"
 
 # ---------- 2. Телефония ----------
 hdr "2. Телефония (по настройкам FreePBX)"
@@ -162,7 +169,7 @@ elif [ -n "$DBMODE" ]; then
 else
   kv calls_total ""
 fi
-kv recordings_in_cdr "$(cnt asteriskcdrdb cdr "$CW AND recordingfile<>''")"
+kv recordings_calls_in_cdr "$(dbq asteriskcdrdb "SELECT COUNT(DISTINCT linkedid) FROM cdr WHERE $CW AND recordingfile<>''" | head -1)"
 
 # ---------- 4. Записи разговоров ----------
 hdr "4. Записи разговоров"
@@ -173,7 +180,7 @@ if [ -d "$REC" ]; then
   kv recordings_files "$(timeout 120 find "$REC" -type f 2>/dev/null | wc -l)"
   kv recordings_free_gb "$(df -BG --output=avail "$REC" 2>/dev/null | tail -1 | tr -dc 0-9)"
   kv recordings_on_network_fs "$(findmnt -rn -T "$REC" -o FSTYPE 2>/dev/null | grep -qE '^(nfs|nfs4|cifs)' && echo yes || echo no)"
-  kv recordings_formats "$(timeout 60 find "$REC" -type f 2>/dev/null | sed -E 's/.*\.//' | sort | uniq -c | sort -rn | head -4 | awk '{printf "%s:%s ", $2, $1}')"
+  kv recordings_formats "$(timeout 60 find "$REC" -type f 2>/dev/null | sed -E 's/.*\.//' | sort | uniq -c | sort -rn | head -4 | awk '{printf "%s%s:%s", (NR>1?" ":""), $2, $1}')"
 else
   kv recordings_dir_size_mb ""
 fi

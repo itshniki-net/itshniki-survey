@@ -12,7 +12,7 @@
 # Клиент присылает оба файла. Скрипт можно удалить сразу после запуска.
 # Срок анализа CDR (дней): SURVEY_DAYS=30 bash itshniki-survey.sh
 # =====================================================================
-SURVEY_VERSION="0.7.0"
+SURVEY_VERSION="0.7.1"
 DAYS=${SURVEY_DAYS:-30}
 CLIENT="${1:-}"
 
@@ -63,6 +63,9 @@ cnt() { # cnt <база> <таблица> [условие] — число стр
   local r; r=$(dbq "$1" "SELECT COUNT(*) FROM \`$2\` ${3:+WHERE $3}") || return 0
   [[ "$r" =~ ^[0-9]+$ ]] && echo "$r"
 }
+cnt0() { # как cnt, но если база доступна, а таблицы нет (модуль не установлен) — 0
+  local r; r=$(cnt "$@"); [ -z "$r" ] && [ -n "$DBMODE" ] && r=0; echo "$r"
+}
 ast() { asterisk -rx "$1" 2>/dev/null; }
 
 say "itshniki-survey $SURVEY_VERSION — $(date '+%F %T')"
@@ -110,12 +113,12 @@ kv inbound_routes "$(cnt asterisk incoming)"
 kv outbound_routes "$(cnt asterisk outbound_routes)"
 kv queues "$(dbq asterisk "SELECT COUNT(DISTINCT extension) FROM queues_config" | head -1)"
 kv queue_members_max "$(dbq asterisk "SELECT COALESCE(MAX(c),0) FROM (SELECT COUNT(*) c FROM queues_details WHERE keyword='member' GROUP BY id) t" | head -1)"
-kv ring_groups "$(cnt asterisk ringgroups)"
+kv ring_groups "$(cnt0 asterisk ringgroups)"
 kv ivr "$(cnt asterisk ivr_details)"
 kv time_conditions "$(cnt asterisk timeconditions)"
 kv announcements "$(cnt asterisk announcement)"
-kv conferences "$(cnt asterisk meetme)"
-kv follow_me "$(cnt asterisk findmefollow)"
+kv conferences "$(cnt0 asterisk meetme)"
+kv follow_me "$(cnt0 asterisk findmefollow)"
 kv ami_users "$(cat /etc/asterisk/manager*.conf 2>/dev/null | grep -E '^\[' | grep -vc '^\[general\]')"
 kv ami_connected_now "$(ast 'manager show connected' | grep -vE 'Username|^[0-9]+ (users|manager)|^$|No such' | wc -l)"
 kv channels_now "$(ast 'core show channels count' | awk '/active channel/{print $1; exit}')"
@@ -151,6 +154,11 @@ if [ -s "$JTMP.ev" ]; then
   kv busiest_hour_of_day "$PH"
   kv talk_seconds_avg_answered "$AVG"
   kv peak_concurrent_calls_cdr "$CONC"
+elif [ -n "$DBMODE" ]; then
+  # за период звонков нет — это 0, а не пропуск
+  for k in calls_total calls_answered calls_inbound_by_did days_with_calls calls_per_day_max calls_per_hour_max talk_seconds_avg_answered peak_concurrent_calls_cdr; do kv $k 0; done
+  kv calls_per_day_avg 0.0
+  kv busiest_hour_of_day ""
 else
   kv calls_total ""
 fi

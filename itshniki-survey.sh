@@ -12,7 +12,7 @@
 # Клиент присылает оба файла. Скрипт можно удалить сразу после запуска.
 # Срок анализа CDR (дней): SURVEY_DAYS=30 bash itshniki-survey.sh
 # =====================================================================
-SURVEY_VERSION="0.7.2"
+SURVEY_VERSION="0.7.3"
 DAYS=${SURVEY_DAYS:-30}
 CLIENT="${1:-}"
 
@@ -116,6 +116,8 @@ kv trunks_pjsip "$(cnt asterisk trunks "tech='pjsip' AND disabled<>'on'")"
 kv trunks_sip "$(cnt asterisk trunks "tech='sip' AND disabled<>'on'")"
 kv trunks_iax "$(cnt asterisk trunks "tech='iax2' AND disabled<>'on'")"
 kv trunks_custom_dahdi "$(cnt asterisk trunks "tech IN ('custom','dahdi') AND disabled<>'on'")"
+kv trunks_disabled "$(cnt0 asterisk trunks "disabled='on'")"
+kv trunks_balance_module "$(cnt0 asterisk trunks "tech='custom' AND name LIKE 'BAL%' AND disabled<>'on'")"   # служебные транки модуля Trunk Balance, входят в trunks_custom_dahdi
 kv inbound_routes "$(cnt asterisk incoming)"
 kv outbound_routes "$(cnt asterisk outbound_routes)"
 kv queues "$(dbq asterisk "SELECT COUNT(DISTINCT extension) FROM queues_config" | head -1)"
